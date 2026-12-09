@@ -1,2 +1,24 @@
 # AI-Anode
-AI anode — Windows home inspection notes, reports, and editable AI photo annotations.
+
+AI anode 是用于房屋检查记录、照片标注和报告整理的 Windows 软件。本仓库存放已确认版本的软件包。
+
+## 下载与启动
+
+1. 打开 [v0.1.10 下载页](https://github.com/inspekhome/AI-Anode/releases/tag/v0.1.10)。
+2. 下载 `AI-anode-Windows-v0.1.10.zip`，将整个 ZIP 完整解压到一个文件夹。
+3. 打开文件夹中的 `AI anode.exe`。不要只从压缩包里单独运行 EXE。
+
+软件包包含所需的 Node.js 运行环境和使用说明。AI 功能需要在软件设置中配置自己的 API 服务和密钥；调用费用由相应服务商收取。
+
+## 照片标注
+
+AI Annotate 根据当前 Note 的文字和多张照片匹配问题，支持同一问题的不同角度，以及照片与文字顺序不同的情况。AI 生成的箭头可以在 **Edit photo** 中手动调整，修改后保存 Note。
+
+标注仍需人工复核。小样本实测已验证多角度和乱序匹配，同时也发现定位偏差；这些结果不能代表总体准确率。
+
+## 数据与版本
+
+- 当前存档版本：**v0.1.10**（2026-12-09）。
+- 软件包不包含客户报告、数据库、API 密钥或浏览器资料。
+- 报告数据请使用软件中的 **Backup data** 功能单独备份。
+- 校验文件：`AI-anode-Windows-v0.1.10.zip.sha256`。许可证和第三方声明随软件包提供。
