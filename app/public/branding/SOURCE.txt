@@ -1,0 +1,6 @@
+AI anode identity, created 2026-11-27 at the project owner's request.
+New original vector design: a white geometric A and small spark on a vivid red rounded tile.
+The SVG is the editable master. PNG and Windows ICO are rasterized from that vector.
+ICO contains 16, 24, 32, 48, 64, 128 and 256 pixel sizes.
+These assets are included under this project's MIT License.
+The original HomeKanban artwork and installed application were not modified.
