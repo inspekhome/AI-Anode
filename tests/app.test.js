@@ -9,7 +9,25 @@ const clone=x=>structuredClone(x),root=path.resolve(__dirname,'../work/tests');f
 function fixture(){const s=seed();s.profile.name='Test Inspector';const t=s.templates[0];const r={id:crypto.randomUUID(),client:'Test Client',address:'TEST ONLY · 123 Example Street',email:'private@example.invalid',phone:'555-0100',date:'2026-10-22',time:'09:00',weather:'Clear',notes:'测试记录',notice:t.notice,scope:'Visible accessible components only. Demonstration fixture.',inspector:clone(s.profile),sections:clone(t.sections),findings:[],status:'draft',includeContact:false};s.reports.push(r);return {s,r};}
 function request(url,method='GET',data,headers={}){return new Promise((resolve,reject)=>{const req=http.request(url,{method,headers:{...(data?{'Content-Type':'application/json'}:{}),...headers}},res=>{const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>{const text=Buffer.concat(chunks).toString();let body=text;try{body=JSON.parse(text);}catch{}resolve({status:res.statusCode,body,headers:res.headers});});});req.on('error',reject);req.end(data?JSON.stringify(data):undefined);});}
 test('seed validates and template cloning never transfers inspection selections',()=>{const {s,r}=fixture();assert.doesNotThrow(()=>validateState(s));r.sections[0].items[0].rating='D';r.sections[0].items[0].selected=['Single family'];assert.equal(s.templates[0].sections[0].items[0].rating,'');assert.deepEqual(s.templates[0].sections[0].items[0].selected,[]);});
-test('finalization requires every status and actual NI limitations',()=>{const {s,r}=fixture();assert.ok(issues(r).length>20);for(const sec of r.sections)for(const item of sec.items)item.rating='I';assert.deepEqual(issues(r),[]);r.sections[0].items[0].rating='NI';r.sections[0].items[0].limitation='   ';assert.ok(issues(r).some(x=>x.includes('a reason is required for Not Inspected')));r.status='final';assert.throws(()=>validateState(s));r.sections[0].items[0].limitation='Access was blocked by stored belongings.';assert.doesNotThrow(()=>validateState(s));for(const code of ['I','NP','D']){r.sections[0].items[0].rating=code;r.sections[0].items[0].limitation='';assert.deepEqual(issues(r),[]);assert.doesNotThrow(()=>validateState(s));}});
+test('finalization requires every inspection status but allows NI with or without a reason',()=>{
+ const {s,r}=fixture();assert.ok(issues(r).length>20);
+ for(const sec of r.sections)for(const item of sec.items)item.rating='I';
+ r.status='final';
+ const item=r.sections[0].items[0];
+ item.rating='';
+ assert.equal(issues(r).length,1);assert.match(issues(r)[0],/inspection status not recorded/);
+ assert.throws(()=>validateState(s),/incomplete items/);
+ for(const code of Object.keys(ratings)){
+  item.rating=code;item.limitation='';
+  assert.deepEqual(issues(r),[]);assert.doesNotThrow(()=>validateState(s));
+ }
+ item.rating='NI';item.limitation='   ';
+ assert.deepEqual(issues(r),[]);assert.doesNotThrow(()=>validateState(s));
+ const html=reportHTML(r);assert.match(html,/aria-label="NI: selected"/);
+ assert.doesNotMatch(html,/NI requires a reason|Reason not inspected:/i);
+ item.limitation='Access was blocked by stored belongings.';
+ assert.doesNotThrow(()=>validateState(s));assert.ok(reportHTML(r).includes(item.limitation));
+});
 test('only I, NI, NP and D are active statuses, in that display order',()=>{assert.deepEqual(Object.entries(ratings),[['I','Inspected'],['NI','Not Inspected'],['NP','Not Present'],['D','Deficient']]);const {s,r}=fixture();for(const code of [...Object.keys(legacyRatings),'I,D','unknown',null]){r.sections[0].items[0].rating=code;assert.throws(()=>validateState(s),/Invalid inspection status/);}for(const code of ['',...Object.keys(ratings)]){r.sections[0].items[0].rating=code;assert.doesNotThrow(()=>validateState(s));}});
 test('export places four status columns on the right with exactly the recorded box checked',()=>{
  const {r}=fixture();r.sections=r.sections.slice(0,1);r.sections[0].items.forEach((item,n)=>{item.rating=Object.keys(ratings)[n];item.limitation=n===1?'Blocked access':'';});
@@ -29,6 +47,26 @@ test('report escaping, private contacts, synchronized summary, no external resou
 test('invalid backup, malicious images and duplicate IDs are rejected',()=>{assert.throws(()=>validateState({schema:2}));const {s,r}=fixture();r.findings=[{id:'x',category:'Notes',location:'',text:'',photos:[{src:'javascript:alert(1)',caption:''}]}];assert.throws(()=>validateState(s));r.findings=[];r.id=s.templates[0].id;assert.throws(()=>validateState(s));});
 test('English migration changes stock labels while preserving custom report data',()=>{const {s,r}=fixture();const id=r.id;s.templates[0].name='Residential Inspection · 住宅检查 · 副本';r.sections[0].name='Structure · 房屋结构';r.sections[1].name='客户自定义名称';r.notes='保留我的现场记录';r.sections[0].items[0].rating='RR';assert.equal(migrateEnglishDefaults(s),true);assert.equal(s.templates[0].name,'Residential Inspection · Copy');assert.equal(r.sections[0].name,'Structure');assert.equal(r.sections[1].name,'客户自定义名称');assert.equal(r.notes,'保留我的现场记录');assert.equal(r.id,id);assert.equal(r.sections[0].items[0].rating,'RR');assert.equal(migrateEnglishDefaults(s),false);});
 test('Windows DPAPI roundtrip for an artificial test string', {skip:process.platform!=='win32'},()=>{const encrypted=dpapi('soloinspect-not-a-real-key');assert.notEqual(encrypted,'soloinspect-not-a-real-key');assert.equal(dpapi(encrypted,true),'soloinspect-not-a-real-key');});
+test('HTTP finalization and repeated checks accept blank NI reasons while retaining supplied reasons',async()=>{
+ const {s,r}=fixture();for(const sec of r.sections)for(const item of sec.items)item.rating='NI';
+ r.sections[0].items[0].limitation='Stored belongings blocked access.';r.status='final';
+ const app=createApp({dataDir:fs.mkdtempSync(path.join(root,'ni-')),port:0});
+ try{
+  const url=await app.start(),home=await request(url+'/');
+  const headers={'X-AI-Anode-Token':home.body.match(/name="ai-anode-token" content="([a-f0-9]+)"/)[1]};
+  const saved=await request(url+'/api/state','PUT',{revision:app.read().revision,state:s},headers);
+  assert.equal(saved.status,200);
+  const endpoint=url+'/api/reports/'+r.id;
+  for(let n=0;n<2;n++){
+   const check=await request(endpoint+'/check','GET',null,headers);
+   assert.equal(check.status,200);assert.deepEqual(check.body,{issues:[],issueDetails:[]});
+  }
+  const html=await request(endpoint+'/html','GET',null,headers);
+  assert.equal(html.status,200);assert.equal((html.body.match(/Reason not inspected:/g)||[]).length,1);
+  assert.ok(html.body.includes(r.sections[0].items[0].limitation));
+  assert.deepEqual(app.read().state.reports[0],r);
+ }finally{await app.close();}
+});
 test('HTTP save, revision conflicts, restore, auth, backups and restart persistence',async()=>{
  const dir=fs.mkdtempSync(path.join(root,'db-'));let app=createApp({dataDir:dir,port:0});let url=await app.start();
  try{assert.equal((await request(url+'/api/state')).status,401);const home=await request(url+'/');const token=home.body.match(/name="ai-anode-token" content="([a-f0-9]+)"/)[1],headers={'X-AI-Anode-Token':token};let info=await request(url+'/api/state','GET',null,headers);assert.equal(info.status,200);const payload=info.body;payload.state.profile.name='Persistence Test';let res=await request(url+'/api/state','PUT',payload,headers);assert.equal(res.status,200);assert.equal(res.body.revision,1);assert.equal((await request(url+'/api/state','PUT',payload,headers)).status,409);assert.equal((await request(url+'/api/state','GET',null,{...headers,Origin:'https://untrusted.invalid'})).status,403);const backup=await request(url+'/api/backup','GET',null,headers);assert.equal(backup.body.format,'soloinspect-backup');assert.ok(!JSON.stringify(backup.body).includes('encryptedKey'));assert.equal(fs.readdirSync(path.join(dir,'backups')).length,1);res=await request(url+'/api/restore','POST',{backup:backup.body,revision:1},headers);assert.equal(res.status,200);assert.equal(res.body.revision,2);assert.equal((await request(url+'/api/ai','POST',{text:'note',language:'English'},headers)).status,400);await app.close();app=createApp({dataDir:dir,port:0});url=await app.start();assert.equal(app.read().state.profile.name,'Persistence Test');assert.equal(app.read().revision,2);

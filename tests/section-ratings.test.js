@@ -15,7 +15,7 @@ function client(){
  vm.runInContext(source.slice(0,source.lastIndexOf('\nboot().catch'))+`
  state=initialState;ratings=initialRatings;categories=initialCategories;route='editor';currentId='test-report';render=()=>{};
  globalThis.harness={get dirty(){return dirty;},html:()=>renderSystemChecks(report())};`,context);
- return {state,r,h:context.harness,click:dataset=>events.get('click')({target:{closest:()=>({dataset,id:'test-button',isConnected:false})}})};
+ return {state,r,h:context.harness,toast:node('#toast'),click:dataset=>events.get('click')({target:{closest:()=>({dataset,id:'test-button',isConnected:false})}})};
 }
 
 test('all four section buttons affect only their section and preserve inspection evidence',async()=>{
@@ -57,12 +57,30 @@ test('individual adjustments remain possible and a mixed section is selected bef
  await c.click({sectionRating:'I',sectionId:s.id});assert.ok(s.items.every(i=>i.rating==='I'));
 });
 
-test('clearing statuses reopens a finalized report and section NI selections still require reasons',async()=>{
+test('clearing statuses reopens a finalized report and bulk NI leaves all limitations optional',async()=>{
  const c=client(),s=c.r.sections[0];
  await c.click({sectionRating:'I',sectionId:s.id});assert.equal(c.r.status,'draft');assert.equal(c.h.dirty,1);assert.ok(s.items.every(i=>i.rating===''));
+ assert.equal(issues(c.r).length,s.items.length);
  await c.click({sectionRating:'NI',sectionId:s.id});
- assert.equal(issues(c.r).filter(x=>x.includes('a reason is required for Not Inspected')).length,s.items.length);
- assert.equal(c.r.status,'draft');
+ assert.ok(s.items.every(i=>i.rating==='NI'&&i.limitation===''));
+ assert.deepEqual(issues(c.r),[]);assert.equal(c.r.status,'draft');
+ const inputs=c.h.html().match(/<input\b[^>]*data-item-field="limitation"[^>]*>/g)||[];
+ assert.equal(inputs.length,c.r.sections.reduce((count,section)=>count+section.items.length,0));
+ for(const input of inputs)assert.doesNotMatch(input,/\srequired\b|aria-required="true"|class="[^"]*\brequired\b/);
+});
+
+test('one optional NI tip per section covers individual and bulk clicks, never clears the explanation',async()=>{
+ const c=client(),[one,two]=c.r.sections,[first,second]=one.items;
+ first.limitation='No access';
+ await c.click({item:first.id,rating:'NI'});assert.equal(c.toast.textContent,'');
+ await c.click({item:second.id,rating:'NI'});assert.match(c.toast.textContent,/Limitation.*optional/);
+ c.toast.textContent='';
+ await c.click({sectionId:one.id,sectionRating:'NI'});
+ await c.click({item:second.id,rating:'NI'});await c.click({item:second.id,rating:'NI'});
+ assert.equal(c.toast.textContent,'');assert.equal(first.limitation,'No access');
+ await c.click({sectionId:two.id,sectionRating:'NI'});assert.match(c.toast.textContent,/Limitation.*optional/);
+ c.toast.textContent='';await c.click({sectionId:two.id,sectionRating:'NI'});assert.equal(c.toast.textContent,'');
+ assert.doesNotMatch(c.h.html(),/NI requires a reason/);
 });
 
 test('headers expose enabled named buttons for every populated section and reflect mixed states',async()=>{

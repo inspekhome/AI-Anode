@@ -1,12 +1,14 @@
 # AI anode
 
-**Version 0.1.10** — an independent Windows application based on HomeKanban 0.18.97, with an experimental AI Annotate workflow. This project is separate from the original HomeKanban source, installation, reports and settings.
+**Version 0.1.11** — an independent Windows application based on HomeKanban 0.18.97, with an experimental AI Annotate workflow. This project is separate from the original HomeKanban source, installation, reports and settings.
 
 ## Open the application
 
-Build or extract the complete **AI-anode-Windows-v0.1.10** package and open **AI anode.exe**. Keep its app and runtime folders together. The interface opens at http://127.0.0.1:38474 in a separate browser profile. Use **Exit AI anode** to save and stop the service; **Start-with-console.cmd** shows startup errors.
+Build or extract the complete **AI-anode-Windows-v0.1.11** package and open **AI anode.exe**. Keep its app and runtime folders together. The interface opens at http://127.0.0.1:38474 in a separate browser profile. Use **Exit AI anode** to save and stop the service; **Start-with-console.cmd** shows startup errors.
 
 The package includes Node.js 24.19.0. Windows .NET Framework 4.x and an installed Edge or Chrome are required. The app is unsigned; a clean-machine installation matrix remains pending.
+
+Version 0.1.11 adds **× Remove section** to System Checks. You can remove a whole section from the current report and undo the removal while editing that report. Linked notes and photos stay in **Other observations**. **NI** accepts a blank **Limitation**. The completeness check still flags components with no selected status.
 
 Version 0.1.10 compares all photos from each Note together. It matches repeated views and different issues by image content, never by narrative or photo order. Existing save and recovery protections remain in place. **Back up data** remains available across workspace pages, including after a save failure. Failed Note saves keep the editor and draft open for retry. Restoring a backup locks editing until the transaction finishes and ignores older image imports. Existing damaged databases stop startup without being replaced, and automatic recovery snapshots are published only after a complete write.
 
@@ -58,8 +60,8 @@ Run commands from this project root using Node 24. The local runtime is intentio
 ~~~powershell
 New-Item -ItemType Directory -Force work | Out-Null
 .\runtime\node.exe --test tests/*.test.js
-powershell -NoProfile -File scripts/build.ps1 -Version 0.1.10
-.\runtime\node.exe scripts/smoke-package.js dist/AI-anode-Windows-v0.1.10 0.1.10
+powershell -NoProfile -File scripts/build.ps1 -Version 0.1.11
+.\runtime\node.exe scripts/smoke-package.js dist/AI-anode-Windows-v0.1.11 0.1.11
 ~~~
 
 Tests requiring jsdom use dependencies under scripts/editor. If absent, install them with npm ci --prefix scripts/editor --ignore-scripts using Node 24. For packaging, AI_ANODE_NODE can select another Node 24.19.0 executable. Build and source-export scripts only write new folders inside this project's dist directory and refuse existing outputs.

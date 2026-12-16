@@ -1,12 +1,12 @@
 # AI anode User Guide
 
-Version 0.1.10 · Based on HomeKanban 0.18.97 · Windows x64 · English interface
+Version 0.1.11 · Based on HomeKanban 0.18.97 · Windows x64 · English interface
 
 AI anode is a free, offline-first report-writing workspace for individual home inspectors. One local workspace holds your profile, templates, Fast notes and reports. You do not need an AI anode account or subscription. Optional AI and online publishing require your own services and may cost money.
 
 ## 1. Install and open
 
-1. Use the complete AI-anode-Windows-v0.1.10 ZIP built for this independent project.
+1. Use the complete AI-anode-Windows-v0.1.11 ZIP built for this independent project.
 2. Right-click the Windows ZIP and choose **Extract All**. Choose a permanent folder where you can keep the software.
 3. Open **AI anode.exe** inside the extracted folder. Keep the `app` and `runtime` folders beside it. Do not move only the EXE to your desktop; create a shortcut to it instead.
 4. The app opens in your browser at `http://127.0.0.1:38474/`. This is a service on your own computer, not a public website.
@@ -63,15 +63,17 @@ Unselected boxes show pale letters. Selected boxes show a white checkmark on a c
 
 The status buttons at the top of a section apply that status to the section's components. Clicking a status already selected across the section clears that status. Review individual exceptions after bulk selection.
 
-The report section directory uses six small square dots instead of section numbers or count columns. Orange dots mean some inspection statuses are still blank. They turn green when every component has an **I**, **NI**, **NP** or **D** status, and return to orange if any selection is cleared. They track checklist statuses; **Mark finalized** still checks other required information, such as reasons for **NI**. Summaries and Other observations remain fixed navigation links.
+The six dots beside a section turn green when every component has an **I**, **NI**, **NP** or **D** status. They turn orange if any status is blank or the section has no components. **Mark finalized** flags missing statuses and other required information, such as the property address. It also identifies empty sections for review. You can keep them or remove them from this report. Summaries and Other observations remain fixed navigation links.
 
 Drag a section's square-dot handle up or down to change the order in this report. Holding near the top or bottom of the directory scrolls it during dragging. You can also focus a handle and press **Alt+Up** or **Alt+Down**. Changes save automatically and apply to this report's editor, PDF Preview, PDF and Web Report. Templates and other reports keep their existing order. All notes, photos, choices and statuses stay linked to their original components.
 
 Choose applicable materials and add notes or limitations. You can select multiple choices. All choices appear in the editor, PDF Preview, PDF and Web Report; only choices with a checkmark apply. Colors identify a choice's purpose and do not automatically set I, NI, NP or D. Older choices without a saved purpose use Material / description (green). Configure their colors in your template for future reports; existing reports keep their saved template snapshot.
 
-For **NI**, enter the actual reason the item could not be inspected. A material choice such as Not visible does not by itself record an inspection status or explain an inspection limitation.
+For **NI**, **Limitation** is optional. The first time you select **NI** with a blank limitation in a section, a brief reminder appears. It appears only once per section while you edit the report, even if you select **NI** for the entire section. If the same reason applies to several items, you can enter it once and leave the other limitations blank. Any explanation you enter appears with that component in the exported report. A blank limitation does not block finalization.
 
-Use the **×** beside a component name to remove it from the current report. The template is unchanged. Linked notes and photos move to **Other observations** and remain in the summaries according to their existing inclusion setting. **Undo removal**, above the System Checks sections, restores the most recent removal while this window remains open. The section directory keeps its completion colors without a separate count column.
+To remove a whole section from the current report, choose **× Remove section** just before **↑ Summaries** in the section heading and confirm. This removes the section, its components and its disclaimer, even if the section is already empty. Keep at least one section in the report. Use **Undo section removal** in the System Checks sidebar to restore the most recently removed section. Repeat to restore earlier sections in reverse order before leaving the report.
+
+To remove a single component, choose the **×** beside its name and confirm. You cannot undo a single component removal. Both actions leave the template and other reports unchanged. Linked notes and photos move to **Other observations** and keep their existing summary inclusion settings.
 
 A blank status means no status was recorded. Unchecked choices are displayed for reference and do not assert that the material or condition was observed. A component with no choices or notes has a blank details cell.
 

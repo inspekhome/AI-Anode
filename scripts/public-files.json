@@ -1,5 +1,5 @@
 {
-  "version": "0.1.10",
+  "version": "0.1.11",
   "files": [
     "tests/graceful-shutdown.test.js",
     "tests/note-typing-preferences.test.js",

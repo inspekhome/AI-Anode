@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {seed,ratings,categories}=require('../app/seed');
 const {createApp,validateState}=require('../app/server');
-const {reportHTML}=require('../app/report');
+const {reportHTML,issueDetails}=require('../app/report');
 function client(){
  const state=seed(),events=new Map(),nodes=new Map(),confirmations=[],shownDialogs=[];let approved=true;state.profile.name='Synthetic inspector';
  const node=key=>{if(!nodes.has(key))nodes.set(key,{content:'test-token',textContent:'',innerHTML:'',style:{},dataset:{},classList:{toggle(){}},addEventListener(){},focus(){},showModal(){shownDialogs.push(key);},close(){}});return nodes.get(key);};
@@ -53,6 +53,48 @@ test('report-local removal retains linked text and photos without an undo banner
 test('removed components do not interfere with subsequent note edits or other component associations',()=>{
  const c=client(),r=c.h.r,s=r.sections[0],item=s.items[0],other=s.items[1];r.findings.push({id:'test-note',sectionId:s.id,itemId:item.id,location:'',category:categories[0],text:'Before',photos:[]});c.h.remove(s.id,item.id);
  r.findings[0].text='Edited after removal';r.findings[0].sectionId=s.id;r.findings[0].itemId=other.id;assert.equal(r.findings[0].text,'Edited after removal');assert.equal(r.findings[0].itemId,other.id);assert.equal(c.h.remove('missing','missing'),false);
+});
+test('remove a whole section only from this report, including components, notice and missing-status checks',async()=>{
+ const c=client(),r=c.h.r,s=r.sections[2],other=c.h.blank();
+ c.state.reports.push(other);s.name='Test <exterior>';s.disclaimer='Deleted notice marker';s.items[0].note='Deleted detail marker';
+ const templates=structuredClone(c.state.templates),before=structuredClone(other);
+ const note={id:'retained',sectionId:s.id,itemId:s.items[0].id,origin:'checklist',location:'Outside',category:categories[0],text:'Keep this observation',photos:[{src:'data:image/png;base64,dGVzdA==',caption:'Retain this image'}]};
+ r.findings.push(note,{...structuredClone(note),id:'hidden',itemId:s.items[1].id,includeInSummary:false});
+ const links=structuredClone(r.findings),count=issueDetails(r).length;
+ const html=c.h.html();
+ assert.equal((html.match(/data-action="remove-report-section"/g)||[]).length,r.sections.length);
+ assert.match(html,/Remove section Test &lt;exterior&gt; from this report".*?×<\/span> Remove section<\/button><a class="tiny" href="#findings-photos">↑ Summaries/);
+ const action={action:'remove-report-section',sectionId:s.id};
+ c.approve(false);await c.click(action);assert.equal(c.h.dirty,0);assert.equal(r.sections[2],s);
+ c.approve(true);r.status='final';await c.click(action);
+ assert.equal(r.status,'draft');assert.equal(c.h.dirty,1);
+ assert.equal(issueDetails(r).length,count-s.items.length);
+ assert.ok(!c.h.html().includes('data-report-section="'+s.id+'"'));
+ assert.deepEqual(structuredClone(other),before);assert.deepEqual(c.state.templates,templates);
+ for(const f of r.findings){assert.equal(f.sectionId,undefined);assert.equal(f.itemId,undefined);}
+ assert.deepEqual(note.photos,links[0].photos);assert.doesNotThrow(()=>validateState(c.state));
+ const out=reportHTML(r);assert.doesNotMatch(out,/Deleted (notice|detail) marker|Test &lt;exterior&gt;|id="summary-hidden"/);
+ assert.match(out,/id="other-observations"/);assert.match(out,/id="summary-retained"/);assert.match(out,/id="check-finding-hidden"/);
+ await c.click({action:'undo-report-section'});assert.equal(r.sections[2],s);
+ assert.deepEqual(structuredClone(r.findings),links);assert.doesNotThrow(()=>validateState(c.state));
+});
+test('successive removals include empty sections and undo keeps later edits and reassigned notes',async()=>{
+ const c=client(),r=c.h.r,[s,empty,remaining]=r.sections;
+ r.sections=[s,empty,remaining];empty.items=[];empty.disclaimer='Empty section notice';
+ const f={id:'preserved',sectionId:s.id,itemId:s.items[0].id,origin:'checklist',location:'',category:categories[0],text:'First',photos:[]};
+ const relinked={...f,id:'moved'},deleted={...f,id:'removed'};r.findings.push(f,relinked,deleted);
+ const remove=section=>c.click({action:'remove-report-section',sectionId:section.id});
+ const undo=()=>c.click({action:'undo-report-section'});
+ await remove(s);await remove(empty);assert.equal(r.sections.length,1);
+ assert.doesNotMatch(reportHTML(r),/Empty section notice/);
+ assert.match(c.h.html(),/data-action="remove-report-section"[^>]* disabled/);
+ await remove(remaining);assert.equal(c.confirmations.length,2);assert.equal(r.sections[0],remaining);
+ f.text='Revised';relinked.sectionId=remaining.id;relinked.itemId=remaining.items[0].id;r.findings.pop();
+ await undo();assert.deepEqual(r.sections,[empty,remaining]);assert.equal(f.sectionId,undefined);
+ await undo();assert.deepEqual(r.sections,[s,empty,remaining]);assert.equal(f.sectionId,s.id);assert.equal(f.text,'Revised');
+ assert.equal(relinked.sectionId,remaining.id);assert.equal(r.findings.length,2);assert.doesNotThrow(()=>validateState(c.state));
+ await undo();assert.equal(c.h.dirty,4);assert.doesNotMatch(c.h.html(),/undo-report-section/);
+ await remove(s);c.h.templateMode();await remove(empty);await undo();assert.equal(r.sections.length,2);assert.equal(c.h.dirty,5);
 });
 test('optional choice colors validate strictly while existing templates without them remain valid',()=>{
  const c=client(),i=c.h.r.sections[0].items[0];assert.doesNotThrow(()=>validateState(c.state));

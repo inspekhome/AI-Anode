@@ -5,8 +5,8 @@ This is a separate application based on HomeKanban 0.18.97. Build and test only 
 The build script creates a fresh folder and ZIP under this project's dist directory. It copies only application files allowed by scripts/public-files.json, bundles the frontend, includes Node 24.19.0 and its license, and compiles AI anode.exe. It does not install, publish, update shortcuts or copy inspection data.
 
 ~~~powershell
-powershell -NoProfile -File scripts/build.ps1 -Version 0.1.10
-.\runtime\node.exe scripts/smoke-package.js dist/AI-anode-Windows-v0.1.10 0.1.10
+powershell -NoProfile -File scripts/build.ps1 -Version 0.1.11
+.\runtime\node.exe scripts/smoke-package.js dist/AI-anode-Windows-v0.1.11 0.1.11
 powershell -NoProfile -File scripts/prepare-public-source.ps1
 ~~~
 

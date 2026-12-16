@@ -23,14 +23,16 @@ test('identical narrative errors retain distinct note IDs, including notes outsi
  const {c}=client({reports:[r]});const html=c.renderCompletenessIssues({issues:issues(r),issueDetails:details},r);
  assert.match(html,/href="#finding-summary-empty"/);assert.match(html,/href="#check-finding-roof-empty"/);assert.match(html,/Note #01 · Summary note/);assert.match(html,/Note #02 · Roof/);
 });
-test('field, inspector, missing status and NI errors point to their exact controls after section reordering',()=>{
+test('field, inspector and missing status errors keep their targets after section reordering and skip NI',()=>{
  const {state,r}=fixture();r.address='';r.client='';r.date='';r.scope='';r.inspector.name='';r.sections[0].items[0].rating='';r.sections[0].items[1].rating='NI';
  const details=issueDetails(r),{c}=client(state);
  for(const field of ['address','client','date','scope'])assert.equal(c.completenessTarget(r,details.find(d=>d.field===field)).anchor,'report-field-'+field);
  assert.equal(c.completenessTarget(r,details.find(d=>d.kind==='inspector')).anchor,'report-inspector');
- const status=details.find(d=>d.kind==='item'&&d.field==='rating'),limitation=details.find(d=>d.field==='limitation');
+ const itemIssues=details.filter(d=>d.kind==='item');
+ assert.equal(itemIssues.length,1);const [status]=itemIssues;
+ assert.equal(status.field,'rating');assert.equal(status.itemId,r.sections[0].items[0].id);
  const section=r.sections.shift();r.sections.push(section);section.items.reverse();
- const si=r.sections.length-1;assert.equal(c.completenessTarget(r,status).anchor,`check-item-${si}-${section.items.length-1}`);assert.equal(c.completenessTarget(r,limitation).focus,'[data-item-field="limitation"]');
+ const si=r.sections.length-1;assert.equal(c.completenessTarget(r,status).anchor,`check-item-${si}-${section.items.length-1}`);
 });
 test('selecting a missing narrative opens only that existing note and focuses its narrative',()=>{
  const {state,r}=fixture(),{c,node,opened}=client(state),details=issueDetails(r);node('check-finding-roof-empty');node('#note-text');
@@ -39,9 +41,22 @@ test('selecting a missing narrative opens only that existing note and focuses it
 test('stale note targets never create a new empty note',()=>{
  const {state,r}=fixture(),{c,opened,notices}=client(state),detail=issueDetails(r)[1];r.findings.pop();assert.equal(c.followCompletenessIssue(detail),false);assert.equal(opened.length,0);assert.match(notices[0],/Click Mark finalized again/);
 });
-test('NI targets focus the limitation input rather than change its inspection status',()=>{
- const {state,r}=fixture();r.sections[0].items[0].rating='NI';const {c,node}=client(state),detail=issueDetails(r).find(d=>d.field==='limitation');const row=node('check-item-0-0');
- c.followCompletenessIssue(detail);assert.equal(row.scrolled,true);assert.equal(node('check-item-0-0 [data-item-field="limitation"]').focused,true);assert.equal(r.sections[0].items[0].rating,'NI');assert.equal(r.sections[0].items[0].limitation,'');
+test('a missing status link focuses the rating controls and selecting NI resolves the issue without a reason',()=>{
+ const {state,r}=fixture(),item=r.sections[0].items[0];item.rating='';
+ for(const f of r.findings)f.text='Observation entered.';
+ const {c,node}=client(state),[detail]=issueDetails(r),row=node('check-item-0-0');
+ assert.equal(c.followCompletenessIssue(detail),true);assert.equal(row.scrolled,true);
+ assert.equal(node('check-item-0-0 [data-rating]').focused,true);assert.equal(item.rating,'');
+ item.rating='NI';assert.equal(item.limitation,'');
+ assert.deepEqual(issueDetails(r),[]);
+ assert.match(c.renderCompletenessIssues({issues:issues(r),issueDetails:issueDetails(r)},r),/Completeness check passed/);
+});
+test('empty yellow sections are named for review without forcing a new status or NI reason',()=>{
+ const {state,r}=fixture(),{c}=client(state);r.findings=[];r.sections[1].items=[];r.sections[1].name='Exterior <empty>';
+ assert.deepEqual(issues(r),[]);
+ assert.match(c.finalizePrompt(r),/No components in Exterior <empty>/);
+ assert.match(c.renderCompletenessIssues({issues:[]},r),/href="#check-section-1">Exterior &lt;empty&gt; has no components/);
+ r.sections.splice(1,1);assert.doesNotMatch(c.finalizePrompt(r),/Exterior/);
 });
 test('link text is escaped, old responses still display, and corrected reports have no issue links',()=>{
  const {state,r}=fixture(),{c}=client(state);r.findings[0].location='<img src=x onerror=alert(1)>';const details=issueDetails(r),html=c.renderCompletenessIssues({issues:issues(r),issueDetails:details},r);assert.ok(!html.includes('<img'));assert.ok(html.includes('&lt;img'));
@@ -49,7 +64,9 @@ test('link text is escaped, old responses still display, and corrected reports h
  for(const f of r.findings)f.text='Observation entered.';const complete=c.renderCompletenessIssues({issues:issues(r),issueDetails:issueDetails(r)},r);assert.match(complete,/Completeness check passed/);assert.ok(!complete.includes('issue-link'));
 });
 test('HTTP check returns compatible messages and stable IDs without changing report data',async()=>{
- const {state,r}=fixture(),dataDir=fs.mkdtempSync(path.resolve('work/completeness-api-')),app=createApp({dataDir,port:0});app.db.prepare('UPDATE documents SET json=? WHERE id=1').run(JSON.stringify(state));
+ const {state,r}=fixture(),dataDir=fs.mkdtempSync(path.resolve('work/completeness-api-')),app=createApp({dataDir,port:0});
+ r.sections[0].items[0].rating='NI';
+ app.db.prepare('UPDATE documents SET json=? WHERE id=1').run(JSON.stringify(state));
  try{
   const url=await app.start(),home=await(await fetch(url)).text(),token=home.match(/name="ai-anode-token" content="([a-f0-9]+)"/)[1],before=app.read();const response=await fetch(url+'/api/reports/'+r.id+'/check',{headers:{'X-AI-Anode-Token':token}});assert.equal(response.status,200);const result=await response.json();assert.deepEqual(result.issues,issues(r));assert.deepEqual(result.issueDetails,issueDetails(r));assert.deepEqual(app.read(),before);
  }finally{await app.close();}

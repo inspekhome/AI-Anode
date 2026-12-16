@@ -72,6 +72,7 @@ function renderAvatar(){
 }
 function render(){
  if(appPhase!=='open')return;
+ if(route!=='editor')resetChecklistSession();
  if(typeof disposeWording==='function')for(const kind of ['template','report'])disposeWording(kind+'-field-scope');
  if(typeof syncNoteVoiceScope==='function')syncNoteVoiceScope(route==='editor'?currentId:null);
  if(typeof ReportPhotos!=='undefined')ReportPhotos.closeWithin($('#main'));
@@ -168,12 +169,21 @@ async function saveVoiceKey(clearKey=false){
 }
 function findingComponent(r,f){const section=r.sections.find(s=>s.id===f.sectionId),item=section?.items.find(i=>i.id===f.itemId);return item?{section,item}:null;}
 function reportItem(id){return report().sections.flatMap(s=>s.items).find(i=>i.id===id);}
+// These are editing aids only. Neither belongs in a report or its backup.
+const niReminders=new Set(),removedSections=[];
+function resetChecklistSession(){niReminders.clear();removedSections.length=0;}
+function remindNI(section){
+ if(!section||niReminders.has(section.id)||!section.items.some(i=>i.rating==='NI'&&!i.limitation.trim()))return;
+ niReminders.add(section.id);
+ toast('Not inspected (NI). You can add a reason in Limitation. This is optional.');
+}
 function toggleSectionRating(id,rating){
  if(route!=='editor'||!Object.hasOwn(ratings,rating))return false;
  const section=report()?.sections.find(s=>s.id===id);
  if(!section?.items.length)return false;
  const nextRating=section.items.every(i=>i.rating===rating)?'':rating;
  for(const item of section.items)item.rating=nextRating;
+ if(nextRating==='NI')remindNI(section);
  changed();return true;
 }
 function renderSectionRatings(s,si){
@@ -247,14 +257,21 @@ function completenessTarget(r,issue){
  }
  return null;
 }
+function finalizePrompt(r){
+ const empty=r.sections.filter(s=>!s.items.length).map(s=>s.name);
+ const reminder=empty.length?'No components in '+empty.join(', ')+'. Cancel to review these sections, or continue to keep them.\n\n':'';
+ return reminder+'I have reviewed the report, checklist, and photos. Mark this report as finalized?';
+}
 function renderCompletenessIssues(result,r){
- if(!result.issues.length)return '<p class="help">✓ Completeness check passed. Review the observations and final report before delivery.</p>';
+ const empty=r.sections.flatMap((s,index)=>s.items.length?[]:[`<li><a class="issue-link" href="#check-section-${index}">${e(s.name)} has no components. Review this section.</a></li>`]);
+ const reminders=empty.length?`<ul class="issue-list">${empty.join('')}</ul>`:'';
+ if(!result.issues.length)return '<p class="help">✓ Completeness check passed. Review the observations and final report before delivery.</p>'+reminders;
  const rows=result.issues.map((message,index)=>{
   const issue=result.issueDetails?.[index],target=issue?.message===message?completenessTarget(r,issue):null;
   if(!target)return `<li>${e(message)}</li>`;
   return `<li><a class="issue-link" href="#${e(target.anchor)}" data-completeness-issue="${e(JSON.stringify(issue))}">${target.label?`<span class="issue-context">${e(target.label)}</span>`:''}${e(message)}</a></li>`;
  });
- return '<p class="help">Select an issue to go directly to the field or note that needs attention.</p><ul class="issue-list">'+rows.join('')+'</ul>';
+ return '<p class="help">Select an issue to go directly to the field or note that needs attention.</p><ul class="issue-list">'+rows.join('')+'</ul>'+reminders;
 }
 function followCompletenessIssue(issue){
  if(route!=='editor'||!report())return false;
@@ -360,6 +377,55 @@ function saveChoices(){
  item.options=choices.map(c=>c.text);item.choiceTypes=Object.fromEntries(choices.map(c=>[c.text,c.kind]));
  item.selected=item.selected.filter(v=>item.options.includes(v));choiceDraft=null;changed();closeModal();render();toast('Template choices updated. New reports will use these choices and colors.');
 }
+function renderReportSectionTitle(r,s){
+ const last=r.sections.length===1;
+ const hint=last?'Keep at least one section in this report.':'Remove this section and all its components from this report';
+ return `<div class="section-title"><h3>${e(s.name)}</h3><div class="report-section-actions"><button type="button" data-action="remove-report-section" data-section-id="${e(s.id)}" title="${hint}" aria-label="Remove section ${e(s.name)} from this report"${last?' disabled':''}><span aria-hidden="true">×</span> Remove section</button><a class="tiny" href="#findings-photos">↑ Summaries</a></div></div>`;
+}
+function renderSectionUndo(r){
+ const last=removedSections.at(-1);
+ if(!last||last.reportId!==r.id)return '';
+ return action('undo-report-section','Undo section removal',`type="button" title="Restore ${e(last.section.name)}" aria-label="Undo section removal, restore ${e(last.section.name)}"`,'section-undo');
+}
+function finishSectionChange(index,restored){
+ changed();render();
+ const anchor='check-section-'+Math.min(index,report().sections.length-1);
+ if(/^#check-(section|item)-/.test(window.location?.hash))window.history.replaceState(null,'','#'+anchor);
+ const block=document.getElementById(anchor);
+ block?.focus({preventScroll:true});
+ if(restored)block?.scrollIntoView?.({block:'start'});
+}
+async function removeReportSection(id){
+ if(route!=='editor')return;
+ const r=report(),section=r?.sections.find(s=>s.id===id);
+ if(!section||r.sections.length<=1)return;
+ const count=section.items.length;
+ const message=`Remove “${section.name}”${count?' and '+count+' component'+(count===1?'':'s'):''} from this report? The template is unchanged. Linked notes and photos will stay in Other observations.`;
+ if(!await confirmNote(message,'Remove section'))return;
+ const index=r.sections.indexOf(section);
+ if(appPhase!=='open'||route!=='editor'||report()!==r||index<0||r.sections.length<=1)return;
+ const links=new Map();
+ for(const f of r.findings)if(f.sectionId===id){
+  links.set(f.id,f.itemId);delete f.sectionId;delete f.itemId;
+ }
+ removedSections.push({reportId:r.id,section,index,links});
+ r.sections.splice(index,1);
+ finishSectionChange(index,false);
+ toast(`Removed “${section.name}”. You can undo this in System Checks.`);
+}
+function undoReportSection(){
+ if(route!=='editor')return;
+ const r=report(),last=removedSections.at(-1);
+ if(!last||last.reportId!==r?.id||r.sections.some(s=>s.id===last.section.id))return;
+ const {section,index,links}=removedSections.pop();
+ r.sections.splice(index,0,section);
+ // Restore only the links. Keep any later edits, reassignments and deletions.
+ for(const f of r.findings)if(links.has(f.id)&&f.sectionId===undefined&&f.itemId===undefined&&f.origin!=='summary'){
+  f.sectionId=section.id;f.itemId=links.get(f.id);
+ }
+ finishSectionChange(index,true);
+ toast(`Restored “${section.name}”.`);
+}
 function removeReportComponent(sectionId,itemId){
  if(route!=='editor')return false;
  const r=report(),section=r?.sections.find(s=>s.id===sectionId),index=section?.items.findIndex(i=>i.id===itemId);if(index===undefined||index<0)return false;
@@ -370,7 +436,7 @@ function removeReportComponent(sectionId,itemId){
 
 
 function renderCheckComponent(r,s,i,si,ii){
- return `<div class="check-row ${i.legacyRating&&!i.rating?'needs-review':''}" id="check-item-${si}-${ii}" tabindex="-1"><div class="component-body"><div class="component-choice-line"><div class="component-heading"><div class="check-name">${action('remove-report-component','×',`type="button" aria-label="Remove ${e(i.name)} from this report" title="Remove component from this report" data-section-id="${e(s.id)}" data-item-id="${e(i.id)}"`,'component-remove')}${e(i.name)}</div></div><div class="chips">${i.options.map((v,n)=>`<button class="chip choice-chip ${i.selected.includes(v)?'selected':''}" data-choice-type="${choiceKind(i,v)}" data-option="${n}" data-item="${e(i.id)}" aria-pressed="${i.selected.includes(v)}" title="${e(choiceKinds[choiceKind(i,v)])}"><span class="choice-mark" aria-hidden="true">${i.selected.includes(v)?choiceTick():''}</span>${e(v)}</button>`).join('')}</div></div>${i.legacyRating&&!i.rating?`<p class="review-note">Previous classification: ${e(i.legacyRating.label)}. Select a new status to confirm.</p>`:''}</div><div class="rating-group" role="group" aria-label="${e(i.name)} inspection status">${Object.entries(ratings).map(([k,v])=>`<button class="rating ${k} ${i.rating===k?'active':''}" data-rating="${k}" data-item="${e(i.id)}" title="${k} = ${e(v)}" aria-label="${e(i.name)}: ${k} = ${e(v)}" aria-pressed="${i.rating===k}"><span class="status-box" aria-hidden="true">${i.rating===k?'✓':k}</span></button>`).join('')}</div><div class="component-input-row"><div class="check-notes"><input aria-label="Additional notes / materials" title="Additional notes / materials" data-item-field="note" data-item="${e(i.id)}" value="${e(i.note)}" placeholder="Additional notes / materials"><input aria-label="Limitation" title="Limitation" class="${i.rating==='NI'&&!i.limitation.trim()?'required':''}" ${i.rating==='NI'?'aria-required="true"':''} data-item-field="limitation" data-item="${e(i.id)}" value="${e(i.limitation)}" placeholder="Limitation"></div>${action('component-finding','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 3H5v18h14V8l-5-5Z"/><path d="M14 3v5h5M8 14h8M12 10v8"/></svg>',`type="button" aria-label="Add note" data-tooltip="Add note" data-section-id="${e(s.id)}" data-item-id="${e(i.id)}"`,'report-tool component-add-note')}</div><div class="component-findings">${r.findings.filter(f=>f.sectionId===s.id&&f.itemId===i.id).map(f=>renderFindingEditor(r,f)).join('')}</div></div>`;
+ return `<div class="check-row ${i.legacyRating&&!i.rating?'needs-review':''}" id="check-item-${si}-${ii}" tabindex="-1"><div class="component-body"><div class="component-choice-line"><div class="component-heading"><div class="check-name">${action('remove-report-component','×',`type="button" aria-label="Remove ${e(i.name)} from this report" title="Remove component from this report" data-section-id="${e(s.id)}" data-item-id="${e(i.id)}"`,'component-remove')}${e(i.name)}</div></div><div class="chips">${i.options.map((v,n)=>`<button class="chip choice-chip ${i.selected.includes(v)?'selected':''}" data-choice-type="${choiceKind(i,v)}" data-option="${n}" data-item="${e(i.id)}" aria-pressed="${i.selected.includes(v)}" title="${e(choiceKinds[choiceKind(i,v)])}"><span class="choice-mark" aria-hidden="true">${i.selected.includes(v)?choiceTick():''}</span>${e(v)}</button>`).join('')}</div></div>${i.legacyRating&&!i.rating?`<p class="review-note">Previous classification: ${e(i.legacyRating.label)}. Select a new status to confirm.</p>`:''}</div><div class="rating-group" role="group" aria-label="${e(i.name)} inspection status">${Object.entries(ratings).map(([k,v])=>`<button class="rating ${k} ${i.rating===k?'active':''}" data-rating="${k}" data-item="${e(i.id)}" title="${k} = ${e(v)}" aria-label="${e(i.name)}: ${k} = ${e(v)}" aria-pressed="${i.rating===k}"><span class="status-box" aria-hidden="true">${i.rating===k?'✓':k}</span></button>`).join('')}</div><div class="component-input-row"><div class="check-notes"><input aria-label="Additional notes / materials" title="Additional notes / materials" data-item-field="note" data-item="${e(i.id)}" value="${e(i.note)}" placeholder="Additional notes / materials"><input aria-label="Limitation" title="Limitation (optional)" data-item-field="limitation" data-item="${e(i.id)}" value="${e(i.limitation)}" placeholder="Limitation (optional)"></div>${action('component-finding','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 3H5v18h14V8l-5-5Z"/><path d="M14 3v5h5M8 14h8M12 10v8"/></svg>',`type="button" aria-label="Add note" data-tooltip="Add note" data-section-id="${e(s.id)}" data-item-id="${e(i.id)}"`,'report-tool component-add-note')}</div><div class="component-findings">${r.findings.filter(f=>f.sectionId===s.id&&f.itemId===i.id).map(f=>renderFindingEditor(r,f)).join('')}</div></div>`;
 }
 function sectionNavName(name){if(/^Attic\s*&\s*Insulation$/i.test(name.trim()))return 'Attic';if(/^Basement\s*(?:&|and)\s*Crawl\s*space$/i.test(name.trim()))return 'BSMT & Crawl';return name;}
 function renderSystemSectionLink(s,si){
@@ -379,7 +445,7 @@ function renderSystemSectionLink(s,si){
  return `<div class="report-section-row" data-report-section="${e(s.id)}" draggable="true" role="listitem"><button type="button" class="report-section-handle ${complete?'is-complete':'is-incomplete'}" id="report-reorder-${e(s.id)}" data-report-reorder="${e(s.id)}" aria-label="${e('Reorder '+s.name)}" title="${e('Drag to reorder '+s.name+'. Alt+Up or Alt+Down also moves this section. '+label)}">${squareGrip()}</button><a class="system-link" href="#check-section-${si}" draggable="false" title="${e(label)}" aria-label="${e(label)}"><span class="system-label">${e(sectionNavName(s.name))}</span></a></div>`;
 }
 function renderSystemChecks(r){
- return `<section id="system-checks" class="report-block" tabindex="-1"><div class="block-heading"><div class="eyebrow">SYSTEM INSPECTION</div><h2>System Checks</h2><p class="help">Click I, NI, NP, or D at the top of a section to set all its components, then adjust individual items as needed. Click the highlighted status again to clear the section. Use Add note to document an observed problem.</p></div>${r.sections.some(s=>s.items.some(i=>i.legacyRating&&!i.rating))?'<div class="callout">Previous checklist classifications need review. Your notes, choices, and photos have been kept. Select I, NI, NP, or D for each highlighted component.</div>':''}<div class="editor-layout"><aside class="section-nav system-nav" aria-label="System sections"><a href="#findings-photos">Summaries</a><div class="report-section-list" role="list" aria-label="Report section order">${r.sections.map(renderSystemSectionLink).join('')}</div><span id="report-order-status" class="visually-hidden" role="status" aria-live="polite"></span><a href="#other-observations">Other observations</a></aside><div class="system-sections">${r.sections.map((s,si)=>`<section class="card checklist-card" data-report-section-block="${e(s.id)}" id="check-section-${si}" tabindex="-1"><div class="section-title"><h3>${e(s.name)}</h3><a class="tiny" href="#findings-photos">↑ Summaries</a></div><div class="checklist-columns"><div class="checklist-heading"><b>COMPONENT / NOTES</b><div class="legend section-legend" aria-label="Inspection status definitions">${Object.entries(ratings).map(([k,v])=>`<span><b>${k}</b> = ${e(v)}</span>`).join('')}</div></div>${renderSectionRatings(s,si)}<span class="component-action-spacer" aria-hidden="true"></span></div>${s.items.map((i,ii)=>renderCheckComponent(r,s,i,si,ii)).join('')}${s.disclaimer?`<div class="callout" style="margin-top:20px">${e(s.disclaimer)}</div>`:''}</section>`).join('')}<section class="card" id="other-observations" tabindex="-1"><div class="card-title"><h3>Other observations</h3>${action('add-finding','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 3H5v18h14V8l-5-5Z"/><path d="M14 3v5h5M8 14h8M12 10v8"/></svg>','type="button" aria-label="Add note" data-tooltip="Add note"','report-tool component-add-note')}</div><p class="help">Checklist notes without a component link are kept here.</p>${r.findings.filter(f=>f.origin!=='summary'&&!findingComponent(r,f)).map(f=>renderFindingEditor(r,f)).join('')}</section><p class="help">Choose one status per component. I records that the component was inspected; use D when a deficiency is observed. NI requires a reason. NP means the component is not present. Selecting a material does not record an inspection status.</p></div></div></section>`;
+ return `<section id="system-checks" class="report-block" tabindex="-1"><div class="block-heading"><div class="eyebrow">SYSTEM INSPECTION</div><h2>System Checks</h2><p class="help">Click I, NI, NP, or D at the top of a section to set all its components, then adjust individual items as needed. Click the highlighted status again to clear the section. Use Add note to document an observed problem.</p></div>${r.sections.some(s=>s.items.some(i=>i.legacyRating&&!i.rating))?'<div class="callout">Previous checklist classifications need review. Your notes, choices, and photos have been kept. Select I, NI, NP, or D for each highlighted component.</div>':''}<div class="editor-layout"><aside class="section-nav system-nav" aria-label="System sections"><a href="#findings-photos">Summaries</a>${renderSectionUndo(r)}<div class="report-section-list" role="list" aria-label="Report section order">${r.sections.map(renderSystemSectionLink).join('')}</div><span id="report-order-status" class="visually-hidden" role="status" aria-live="polite"></span><a href="#other-observations">Other observations</a></aside><div class="system-sections">${r.sections.map((s,si)=>`<section class="card checklist-card" data-report-section-block="${e(s.id)}" id="check-section-${si}" tabindex="-1">${renderReportSectionTitle(r,s)}<div class="checklist-columns"><div class="checklist-heading"><b>COMPONENT / NOTES</b><div class="legend section-legend" aria-label="Inspection status definitions">${Object.entries(ratings).map(([k,v])=>`<span><b>${k}</b> = ${e(v)}</span>`).join('')}</div></div>${renderSectionRatings(s,si)}<span class="component-action-spacer" aria-hidden="true"></span></div>${s.items.map((i,ii)=>renderCheckComponent(r,s,i,si,ii)).join('')}${s.disclaimer?`<div class="callout" style="margin-top:20px">${e(s.disclaimer)}</div>`:''}</section>`).join('')}<section class="card" id="other-observations" tabindex="-1"><div class="card-title"><h3>Other observations</h3>${action('add-finding','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 3H5v18h14V8l-5-5Z"/><path d="M14 3v5h5M8 14h8M12 10v8"/></svg>','type="button" aria-label="Add note" data-tooltip="Add note"','report-tool component-add-note')}</div><p class="help">Checklist notes without a component link are kept here.</p>${r.findings.filter(f=>f.origin!=='summary'&&!findingComponent(r,f)).map(f=>renderFindingEditor(r,f)).join('')}</section><p class="help">Choose one status per component. I records that the component was inspected; use D when a deficiency is observed. NI means the component was not inspected. A reason is optional. NP means the component is not present. Selecting a material does not record an inspection status.</p></div></div></section>`;
 }
 function renderReportTools(){
  const svg=paths=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
@@ -543,7 +609,7 @@ document.addEventListener('drop',ev=>{
 document.addEventListener('dragend',()=>{clearTemplateDrag();clearReportSectionDrag();});
 function dateToday(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function blankReport(t,values={}){const created=new Date().toISOString();return {id:uid(),templateName:t.name,client:'',address:'',email:'',phone:'',date:dateToday(),time:'',weather:'',notes:'',notice:t.notice,scope:t.scope??'',...(Array.isArray(t.scopeRuns)&&t.scopeRuns.map(run=>run.text).join('')===(values.scope??t.scope)?{scopeRuns:clone(t.scopeRuns)}:{}),includeContact:false,inspector:clone(state.profile),sections:clone(t.sections).map(s=>({...s,items:s.items.map(i=>{const {legacyRating,...component}=i;return {...component,selected:[],rating:'',note:'',limitation:''};})})),findings:[],status:'draft',paymentStatus:'unpaid',created,updated:created,...values};}
-function openReport(id){route='editor';currentId=id;sectionId=null;render();window.scrollTo(0,0);}
+function openReport(id){resetChecklistSession();route='editor';currentId=id;sectionId=null;render();window.scrollTo(0,0);}
 function newReportDialog(){modal(`<h2>Create inspection report</h2><p class="sub">Your selected template supplies the scope, limitations, report notice, and checklist. Inspection results start blank.</p><div class="grid"><label class="field full"><span>Choose a template</span><select id="new-template-id">${state.templates.map(t=>`<option value="${t.id}">${e(t.name)}</option>`).join('')}</select></label><label class="field full"><span>Property address</span><input id="new-address" placeholder="123 Main Street, City, State ZIP"></label><label class="field"><span>Client name</span><input id="new-client"></label><label class="field"><span>Inspection date</span><input id="new-date" type="date" value="${dateToday()}"></label></div><div class="actions">${action('close-dialog','Cancel')}${action('create-report','Create report','','primary')}</div>`);}
 function selectedSection(){return (route==='template-editor'?template():report()).sections.find(s=>s.id===sectionId);}
 function addSectionDialog(){
@@ -592,7 +658,11 @@ document.addEventListener('click',async ev=>{if(appPhase!=='open'||restoring)ret
  if(b.dataset.nav){await saveNow();route=b.dataset.nav;currentId=null;render();return;}
  if(b.dataset.section){await saveNow();sectionId=b.dataset.section;render();return;}
  if(b.dataset.sectionRating){if(toggleSectionRating(b.dataset.sectionId,b.dataset.sectionRating)){const focusId=b.id;render();document.getElementById(focusId)?.focus({preventScroll:true});}return;}
- if(b.dataset.rating){const i=reportItem(b.dataset.item);i.rating=i.rating===b.dataset.rating?'':b.dataset.rating;changed();render();return;}
+ if(b.dataset.rating){
+  const i=reportItem(b.dataset.item);i.rating=i.rating===b.dataset.rating?'':b.dataset.rating;
+  if(i.rating==='NI'&&!i.limitation.trim())remindNI(report().sections.find(s=>s.items.includes(i)));
+  changed();render();return;
+ }
  if(b.dataset.option!==undefined){const i=reportItem(b.dataset.item),v=i.options[Number(b.dataset.option)];i.selected=i.selected.includes(v)?i.selected.filter(x=>x!==v):[...i.selected,v];changed();render();return;}
  const a=b.dataset.action;if(!a)return;b.disabled=true;
  if(a==='copy-report-field')await copyReportField(b.dataset.copyField);
@@ -617,6 +687,8 @@ document.addEventListener('click',async ev=>{if(appPhase!=='open'||restoring)ret
  if(a==='add-choice'&&choiceDraft&&choiceDraft.choices.length<100){choiceDraft.choices.push({text:'',kind:'description'});renderChoiceRows();document.querySelector(`[data-choice-label="${choiceDraft.choices.length-1}"]`)?.focus();}
  if(a==='remove-choice'&&choiceDraft){choiceDraft.choices.splice(Number(b.dataset.index),1);renderChoiceRows();}
  if(a==='save-choices')saveChoices();
+ if(a==='remove-report-section')await removeReportSection(b.dataset.sectionId);
+ if(a==='undo-report-section')undoReportSection();
  if(a==='remove-report-component'&&route==='editor'){const reportId=currentId,s=report().sections.find(s=>s.id===b.dataset.sectionId),i=s?.items.find(i=>i.id===b.dataset.itemId);if(i&&await confirmNote(`Remove “${i.name}” from this report? The template is unchanged. Linked notes and photos will stay in Other observations.`, 'Remove component')){if(route==='editor'&&currentId===reportId&&removeReportComponent(s.id,i.id)){render();toast('Component removed.');}}}
  if(a==='add-item'){selectedSection().items.push({id:uid(),name:'New component',options:[],selected:[],rating:'',note:'',limitation:''});changed();render();}
  if(a==='delete-item'){if(confirm('Delete this component?')){selectedSection().items=selectedSection().items.filter(i=>i.id!==b.dataset.id);changed();render();}}
@@ -657,10 +729,8 @@ document.addEventListener('click',async ev=>{if(appPhase!=='open'||restoring)ret
   $('#review-results').hidden=false;
   $('#issues').innerHTML=renderCompletenessIssues(result,report());
   jumpTo('review-results');
-  if(a==='finalize'){
-   if(result.issues.length)toast('Some items need attention. See the completeness results below.',true);
-   else if(confirm('I have reviewed the report, checklist, and photos. Mark this report as finalized?')){report().status='final';dirty++;await saveNow();render();toast('Report finalized.');}
-  }
+  if(result.issues.length)toast('Some items need attention. See the completeness results below.',true);
+  else if(confirm(finalizePrompt(report()))){report().status='final';dirty++;await saveNow();render();toast('Report finalized.');}
  }
  if(a==='backup'){if(typeof ReportAI!=='undefined'&&ReportAI.busy)throw Error('Wait for AI annotations to finish processing before backing up.');if(typeof ReportPhotos!=='undefined')ReportPhotos.closeWithin($('#main'));if(inFlight)try{await inFlight;}catch{}downloadBlob(new Blob([JSON.stringify({format:'soloinspect-backup',created:new Date().toISOString(),revision,state:typeof ReportAI!=='undefined'&&typeof ReportAI.backupState==='function'?ReportAI.backupState():clone(state)})],{type:'application/json'}),`AIanode-backup-${dateToday()}.json`);toast('Current workspace exported, including unsaved changes.');}
  if(a==='restore')$('#restore-file').click();
@@ -676,6 +746,7 @@ document.addEventListener('click',async ev=>{if(appPhase!=='open'||restoring)ret
  }catch(err){toast(err.message,true);}finally{if(b.isConnected&&appPhase==='open')b.disabled=false;}});
 function exitLock(locked){for(const selector of ['.sidebar','.shell']){const node=$(selector);if(node)node.inert=locked;}}
 function finishExit(disconnected=false){
+ resetChecklistSession();
  appPhase='closed';clearTimeout(saveTimer);if(typeof syncNoteVoiceScope==='function')syncNoteVoiceScope(null);
  if(typeof ReportPhotos!=='undefined')ReportPhotos.closeWithin($('#main'));
  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
