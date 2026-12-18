@@ -6,8 +6,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("AI anode")]
 [assembly: AssemblyProduct("AI anode")]
 [assembly: AssemblyDescription("AI anode desktop launcher")]
-[assembly: AssemblyVersion("0.1.11.0")]
-[assembly: AssemblyFileVersion("0.1.11.0")]
+[assembly: AssemblyVersion("0.1.12.0")]
+[assembly: AssemblyFileVersion("0.1.12.0")]
 class DesktopLauncher {
  [STAThread] static void Main() {
   try {

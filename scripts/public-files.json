@@ -1,6 +1,9 @@
 {
-  "version": "0.1.11",
+  "version": "0.1.12",
   "files": [
+    "app/note-store.js",
+    "app/recovery.js",
+    "tests/incremental-notes.test.js",
     "tests/graceful-shutdown.test.js",
     "tests/note-typing-preferences.test.js",
     "tests/system-template-protection.test.js",

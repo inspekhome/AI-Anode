@@ -1,7 +1,7 @@
 param([string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
-if (-not $OutputDirectory) { $OutputDirectory = Join-Path $projectRoot 'dist\AI-anode-Source-v0.1.11-Public' }
+if (-not $OutputDirectory) { $OutputDirectory = Join-Path $projectRoot 'dist\AI-anode-Source-v0.1.12-Public' }
 $sourceRoot = [IO.Path]::GetFullPath($OutputDirectory)
 $distributionRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot 'dist')) + [IO.Path]::DirectorySeparatorChar
 if (-not $sourceRoot.StartsWith($distributionRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'AI anode source exports must stay inside this project dist directory.' }

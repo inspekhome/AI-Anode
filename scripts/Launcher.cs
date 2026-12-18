@@ -6,8 +6,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("AI anode")]
 [assembly: AssemblyProduct("AI anode")]
 [assembly: AssemblyDescription("Home inspection reports with editable AI photo annotations")]
-[assembly: AssemblyVersion("0.1.11.0")]
-[assembly: AssemblyFileVersion("0.1.11.0")]
+[assembly: AssemblyVersion("0.1.12.0")]
+[assembly: AssemblyFileVersion("0.1.12.0")]
 class Launcher {
  [STAThread] static void Main() {
   try {

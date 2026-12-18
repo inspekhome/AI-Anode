@@ -1,12 +1,12 @@
 # AI anode 开发与重新打包
 
-本文对应 v0.1.11。以下 PowerShell 命令均从源码仓库根目录运行。应用、构建脚本、测试及内置模板可纳入版本管理；运行环境、依赖目录、真实报告、数据库、密钥、浏览器资料和本机测试输出留在本机。
+本文对应 v0.1.12。以下 PowerShell 命令均从源码仓库根目录运行。应用、构建脚本、测试及内置模板可纳入版本管理；运行环境、依赖目录、真实报告、数据库、密钥、浏览器资料和本机测试输出留在本机。
 
 ## 1. 准备 Windows 开发环境
 
 需要 Windows、Node.js **24.19.0**、Windows .NET Framework 4.x，以及已安装的 Microsoft Edge 或 Google Chrome。浏览器用于界面和 PDF 导出；构建脚本使用 Windows .NET Framework 自带的 C# 编译器。
 
-从本仓库 Releases 下载并完整解压 `AI-anode-Windows-v0.1.11.zip`，把解压后软件目录里的整个 `runtime` 文件夹复制到源码根目录，得到 `runtime/node.exe` 和随包许可证。`runtime/` 已被 Git 忽略。
+从本仓库 Releases 下载并完整解压 `AI-anode-Windows-v0.1.12.zip`，把解压后软件目录里的整个 `runtime` 文件夹复制到源码根目录，得到 `runtime/node.exe` 和随包许可证。`runtime/` 已被 Git 忽略。
 
 ```powershell
 .\runtime\node.exe --version
@@ -80,7 +80,7 @@ finally {
 
 首次打开的是空白测试工作区，数据库和专用浏览器资料都在上述目录中。通过程序的 **Exit AI anode** 结束本次服务。需要手动打开页面时，可给启动命令追加 `--no-open`，再访问终端打印的地址。不要使用原 HomeKanban 的端口 38473，也不要把开发数据目录设为日常 AI anode 或 HomeKanban 数据目录。
 
-## 5. 重新构建 v0.1.11
+## 5. 重新构建 v0.1.12
 
 已提交的 `app/public/vendor/editor.js` 可以直接使用。只在修改 Quill 集成或升级其依赖时重新构建编辑器，并一起提交生成文件、许可证和锁文件：
 
@@ -93,10 +93,10 @@ finally {
 
 ```powershell
 $buildId = Get-Date -Format 'yyyyMMdd-HHmmss'
-$packageOut = Join-Path (Get-Location).Path "dist\AI-anode-Windows-v0.1.11-rebuild-$buildId"
-& .\scripts\build.ps1 -Version 0.1.11 -OutputDirectory $packageOut
+$packageOut = Join-Path (Get-Location).Path "dist\AI-anode-Windows-v0.1.12-rebuild-$buildId"
+& .\scripts\build.ps1 -Version 0.1.12 -OutputDirectory $packageOut
 if (-not $?) { throw '打包失败。' }
-.\runtime\node.exe scripts/smoke-package.js $packageOut 0.1.11
+.\runtime\node.exe scripts/smoke-package.js $packageOut 0.1.12
 ```
 
 构建输出包括可运行文件夹、ZIP 和 SHA-256 校验文件。脚本只允许在本项目 `dist/` 中创建新输出，拒绝覆盖已有文件夹或 ZIP。`smoke-package.js` 使用合成报告及随机端口检查软件包，并实际导出 PDF。重新构建产生的 ZIP 校验值可能因构建时间等原因不同，不应据此宣称它就是此前发布的同一二进制文件。

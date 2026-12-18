@@ -81,8 +81,10 @@ test('pending AI previews support outside and inside Undo without committing rep
 
 test('outside Undo ignores duplicate clicks and late results for removed photos',async()=>{
  const t=setup({ai:true,delayUndo:true}),undo=t.api.activate(t.a.c,'quick-undo');
+ assert.equal(t.api.isUndoing(t.finding),true);
  assert.equal(t.a.buttons.get('quick-undo').disabled,true);await t.api.activate(t.linked.c,'quick-undo');assert.equal(t.undoCalls,1);
  t.finding.photos[0]={src:'replacement'};t.resolveUndo();await undo;assert.equal(t.photos[0].src,'replacement');assert.equal(t.changes,0);
+ assert.equal(t.api.isUndoing(t.finding),false);
 });
 
 test('manual photo editing saves its vector model and restores Undo after Save photo and reopen',async()=>{

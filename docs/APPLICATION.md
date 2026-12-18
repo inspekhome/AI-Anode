@@ -1,10 +1,12 @@
 # AI anode
 
-**Version 0.1.11** — an independent Windows application based on HomeKanban 0.18.97, with an experimental AI Annotate workflow. This project is separate from the original HomeKanban source, installation, reports and settings.
+**Version 0.1.12** — an independent Windows application based on HomeKanban 0.18.97, with an experimental AI Annotate workflow. This project is separate from the original HomeKanban source, installation, reports and settings.
+
+Version 0.1.12 saves individual Notes in a durable SQLite journal. Editing a narrative usually sends just the note fields to the local service. Unchanged photos remain in place, including their original images and edit history. See the [backup and recovery guide](USER-GUIDE.md#12-backups-upgrades-and-storage).
 
 ## Open the application
 
-Build or extract the complete **AI-anode-Windows-v0.1.11** package and open **AI anode.exe**. Keep its app and runtime folders together. The interface opens at http://127.0.0.1:38474 in a separate browser profile. Use **Exit AI anode** to save and stop the service; **Start-with-console.cmd** shows startup errors.
+Build or extract the complete **AI-anode-Windows-v0.1.12** package and open **AI anode.exe**. Keep its app and runtime folders together. The interface opens at http://127.0.0.1:38474 in a separate browser profile. Use **Exit AI anode** to save and stop the service; **Start-with-console.cmd** shows startup errors.
 
 The package includes Node.js 24.19.0. Windows .NET Framework 4.x and an installed Edge or Chrome are required. The app is unsigned; a clean-machine installation matrix remains pending.
 
@@ -47,7 +49,7 @@ Configure your own HTTPS OpenAI-compatible Chat Completions endpoint, vision-cap
 
 A new AI anode workspace starts with a blank profile and no reports. It never automatically imports or migrates HomeKanban or SoloInspect data. Original data variables and workspace pins do not select the AI anode workspace. Attempts to select a known original data directory or a directory containing an original database are rejected. AI anode authentication uses its own cookie and header.
 
-To intentionally copy work into AI anode, export a JSON backup from HomeKanban and restore that backup inside AI anode. Restore replaces only the selected AI anode workspace. API and hosting settings are not copied. Keep the original backup unchanged. Workspace save/restore remains limited to 100 MiB, including photos; automatic snapshots and export caches have no retention policy.
+To intentionally copy work into AI anode, export a JSON backup from HomeKanban and restore that backup inside AI anode. Restore replaces only the selected AI anode workspace. API and hosting settings are not copied. Keep the original backup unchanged. Workspace save/restore remains limited to 100 MiB, including photos. Only newly managed automatic snapshots rotate. Manual exports, pre-restore snapshots and older backups are retained.
 
 Personal templates and Fast notes copied into a local workspace at the user's request remain local workspace data. They are not added to packaged defaults or public source. Upgrading the application retains existing local reports and libraries.
 
@@ -60,10 +62,10 @@ Run commands from this project root using Node 24. The local runtime is intentio
 ~~~powershell
 New-Item -ItemType Directory -Force work | Out-Null
 .\runtime\node.exe --test tests/*.test.js
-powershell -NoProfile -File scripts/build.ps1 -Version 0.1.11
-.\runtime\node.exe scripts/smoke-package.js dist/AI-anode-Windows-v0.1.11 0.1.11
+powershell -NoProfile -File scripts/build.ps1 -Version 0.1.12
+.\runtime\node.exe scripts/smoke-package.js dist/AI-anode-Windows-v0.1.12 0.1.12
 ~~~
 
 Tests requiring jsdom use dependencies under scripts/editor. If absent, install them with npm ci --prefix scripts/editor --ignore-scripts using Node 24. For packaging, AI_ANODE_NODE can select another Node 24.19.0 executable. Build and source-export scripts only write new folders inside this project's dist directory and refuse existing outputs.
 
-See [User Guide](docs/USER-GUIDE.md), [Packaging](docs/PUBLISHING.md), [LICENSE](LICENSE), and [Third-party notices](THIRD_PARTY_NOTICES.md). No release is published and no original desktop shortcut or installation is updated by the build process.
+See [User Guide](USER-GUIDE.md), [Packaging](PUBLISHING.md), [LICENSE](../LICENSE), and [Third-party notices](../THIRD_PARTY_NOTICES.md). No release is published and no original desktop shortcut or installation is updated by the build process.

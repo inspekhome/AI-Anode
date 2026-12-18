@@ -94,7 +94,8 @@ const ReportPhotos=(()=>{
   const card=b.closest('.report-photo');if(!card)return;
   try{await activate(card,b.dataset.reportPhoto);}catch(error){toast(error.message,true);}
  });
- return {closeWithin,closeFinding,open,activate};
+ function isUndoing(finding){return !!finding&&working(finding).photos.some(photo=>undoing.has(photo));}
+ return {closeWithin,closeFinding,open,activate,isUndoing};
 })();
 // A note is edited as a local draft, then committed once to its shared report record.
 let noteEditor=null, libraryEditor=null;
@@ -227,6 +228,9 @@ function setNoteSummary(included){
  noteHint('Draft changed. Save the note to update the report.');
 }
 function openNote(findingId=null,sectionId=null,itemId=null,origin=null,source='checklist'){
+ if(findingId&&typeof ReportPhotos!=='undefined'&&ReportPhotos.isUndoing?.(report().findings.find(f=>f.id===findingId))){
+  toast('Finishing photo undo. Please open this note again in a moment.');return;
+ }
  disposeWording('note-text');
  noteEditor?.voice?.dispose();
  if(noteEditor?.annotationBusy&&$('#note-confirm').open)$('#note-confirm').close('cancel');
@@ -369,26 +373,32 @@ async function closeNote(force=false){
 async function saveNote(){
  const session=noteEditor;if(!session||session.busy)return;
  if(session.voice?.active&&!await finishNoteVoice(session))return;
+ if(noteEditor!==session||session.busy)return;
+ if(session.annotationBusy||session.aiBusy)throw Error('Wait for AI to finish before saving the note.');
  const r=state.reports.find(r=>r.id===session.reportId);if(!r)throw Error('The report no longer exists.');
  applyNotePhotoDrafts(session);
  if(session.summaryOnly){session.draft.origin='summary';session.draft.includeInSummary=true;}
  if(!session.draft.text.trim()&&!session.draft.photos.length)throw Error('Enter a note or add a photo before saving.');
- const item=clone(session.draft),updated=new Date().toISOString();
+ const item=clone(session.draft),updated=new Date().toISOString(),previous=r.findings.find(f=>f.id===item.id);
  const origin=session.draft.includeInSummary===false?'check-finding-'+session.draft.id:session.origin;
  session.busy=true;session.saving=true;
  try{
-  await commitWorkspaceEdit(workspace=>{
+  const patch=await commitWorkspaceEdit(workspace=>{
    const target=workspace.reports.find(report=>report.id===session.reportId);if(!target)throw Error('The report no longer exists.');
    const index=target.findings.findIndex(f=>f.id===item.id);
    if(session.existing&&index<0)throw Error('The note no longer exists.');
    if(index<0)target.findings.push(clone(item));else target.findings[index]=clone(item);
    target.status='draft';target.updated=updated;
-  });
+  },{reportId:r.id,existing:session.existing,updated,note:item});
   session.existing=true;session.original=JSON.stringify(item);
-  if(typeof ReportAI!=='undefined')ReportAI.forgetFinding(item.id);
+  if(!patch?.unchanged&&typeof ReportAI!=='undefined')ReportAI.forgetFinding(item.id);
   session.saving=false;
-  if(noteEditor===session&&noteChanged()){render();noteHint('Note saved. Newer changes are still unsaved.');toast('Note saved. Newer changes are still unsaved.');}
-  else{await closeNote(true);render();jumpTo(origin);toast('Note saved. Linked views have been updated.');}
+  const later=noteEditor===session&&noteChanged();
+  if(!later&&noteEditor===session)await closeNote(true);
+  if(!patch)render();
+  else if(!patch.unchanged)refreshSavedNote(r,r.findings.find(f=>f.id===item.id),previous,patch.keepPhotos);
+  if(later){noteHint('Note saved. Newer changes are still unsaved.');toast('Note saved. Newer changes are still unsaved.');}
+  else if(!noteEditor){if(!patch?.unchanged)jumpTo(origin);toast(patch?.unchanged?'No changes to save.':'Note saved. Linked views have been updated.');}
  }finally{session.busy=false;session.saving=false;}
 }
 function updateNoteAIControls(){

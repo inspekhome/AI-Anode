@@ -1,12 +1,12 @@
 # AI anode User Guide
 
-Version 0.1.11 · Based on HomeKanban 0.18.97 · Windows x64 · English interface
+Version 0.1.12 · Based on HomeKanban 0.18.97 · Windows x64 · English interface
 
 AI anode is a free, offline-first report-writing workspace for individual home inspectors. One local workspace holds your profile, templates, Fast notes and reports. You do not need an AI anode account or subscription. Optional AI and online publishing require your own services and may cost money.
 
 ## 1. Install and open
 
-1. Use the complete AI-anode-Windows-v0.1.11 ZIP built for this independent project.
+1. Use the complete AI-anode-Windows-v0.1.12 ZIP built for this independent project.
 2. Right-click the Windows ZIP and choose **Extract All**. Choose a permanent folder where you can keep the software.
 3. Open **AI anode.exe** inside the extracted folder. Keep the `app` and `runtime` folders beside it. Do not move only the EXE to your desktop; create a shortcut to it instead.
 4. The app opens in your browser at `http://127.0.0.1:38474/`. This is a service on your own computer, not a public website.
@@ -210,7 +210,13 @@ Default data location: `%LOCALAPPDATA%\AIanode\ai-anode.sqlite`. AI anode uses a
 
 For an AI anode upgrade, export an AI anode backup, exit AI anode, and extract a new AI anode package into its own folder. Existing local reports and libraries remain in the independent data folder. Personal templates and Fast notes copied at the user's request remain local data and are not included in packaged defaults or public source. Keep the original HomeKanban installation and shortcuts intact.
 
-The current app stores the entire workspace, including photos, in one database document. Saving and restoring use the same 100 MiB limit for workspace data across all reports. The importer can read files up to 200 MiB to accommodate older indented backups, but restored data must still fit the 100 MiB workspace limit. New backups use compact JSON. Automatic recovery snapshots and cached exports are not automatically removed. Large photo archives can exhaust space; maintain separate original-photo storage and monitor the data folder.
+**Saving a Note.** The local service commits each change to SQLite before confirming the save. An ordinary text edit reuses the saved photos. If other edits are pending, the app may save the whole workspace. After an interruption, reopen this version or a newer compatible version to recover committed changes. Always use **Exit AI anode** before switching installations. Copying a running database file alone can miss saved data. Use **Back up data** for a portable copy.
+
+**Automatic recovery.** The app writes a complete recovery file before the first change in a session, at intervals of 15 minutes or 25 saves during editing, before removal of reports, checklist sections, notes or photos, and on normal exit if changes remain since the last snapshot. Each recovery file is checked after writing and can be opened through **Restore backup**. A recovery point can cover several saves. Keep separate backups on another drive.
+
+**Retention.** Only automatic backups registered by this version are rotated. AI anode keeps the 10 most recent, plus the last one for each of the last 14 days with snapshots. Earlier versions' backups, manual exports, pre-restore and pre-migration copies stay in place. Cached exports also remain on disk.
+
+Saving and restoring use the same 100 MiB workspace limit across all reports, including photos. The importer can read files up to 200 MiB for older indented backups. Keep your original photos separately and monitor free disk space.
 
 ## 13. Troubleshooting
 

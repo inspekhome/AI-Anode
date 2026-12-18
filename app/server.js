@@ -6,8 +6,8 @@ const {randomBytes,randomUUID}=require('node:crypto');
 const {spawn,spawnSync}=require('node:child_process');
 const {seed,categories,ratings}=require('./seed');
 const currentReport=require('./report-loader').createReportLoader();
-const reportHTML=r=>currentReport().reportHTML(r),issues=r=>currentReport().issues(r),issueDetails=r=>currentReport().issueDetails(r);
-const {migrateState}=require('./migrate');
+const reportHTML=r=>currentReport().reportHTML(r),issueDetails=r=>currentReport().issueDetails(r);
+const {createNoteStore}=require('./note-store');
 const {legacyRatings}=require('./ratings');
 const Wording=require('./public/wording');
 const {readFrontendAsset}=require('./frontend');
@@ -20,16 +20,20 @@ const PUBLIC=path.join(__dirname,'public');
 const WorkspaceLimits=require('./public/workspace-limits');
 const MAX_BODY=WorkspaceLimits.MAX_REQUEST_BYTES;
 function fail(message,status=400){const e=new Error(message);e.status=status;throw e;}
+const string=(x,max=100000)=>{if(typeof x!=='string'||x.length>max)fail('A text field is invalid or too long.');};
+function validateFindings(r){
+ if(!Array.isArray(r.findings)||r.findings.length>2000)fail('Invalid findings list.');const findingIds=new Set();for(const f of r.findings){string(f.id,100);if(findingIds.has(f.id))fail('Duplicate finding ID.');findingIds.add(f.id);if(f.sectionId!==undefined||f.itemId!==undefined){string(f.sectionId,100);string(f.itemId,100);const section=r.sections.find(sec=>sec.id===f.sectionId);if(!section?.items.some(i=>i.id===f.itemId))fail('The finding must link to a component in this report.');}if(!/^[a-zA-Z0-9-]+$/.test(f.id))fail('Invalid finding ID.');string(f.location);string(f.text);Wording.validate(f);if(f.origin!==undefined&&!['summary','checklist'].includes(f.origin))fail('Invalid note origin.');if(f.origin==='summary'&&(f.sectionId!==undefined||f.itemId!==undefined||f.includeInSummary===false))fail('Summary notes must stay in the summaries without a checklist link.');if(f.includeInSummary!==undefined&&typeof f.includeInSummary!=='boolean')fail('Invalid summary inclusion setting.');if(!categories.includes(f.category))fail('Invalid finding category.');if(!Array.isArray(f.photos)||f.photos.length>30)fail('Each finding supports up to 30 photos.');for(const ph of f.photos){string(ph.caption,2000);if(typeof ph.src!=='string'||ph.src.length>12e6||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(ph.src))fail('Invalid photo format.');AIAnnotate.validatePhotoEdits(ph);}AIAnnotate.validateNoteAnnotation(f);}
+}
 function validateState(s){
  if(!s||s.schema!==2||!s.profile||!Array.isArray(s.templates)||!s.templates.length||!Array.isArray(s.reports))fail('Invalid AI anode backup or data format.');
- const string=(x,max=100000)=>{if(typeof x!=='string'||x.length>max)fail('A text field is invalid or too long.');};
  const ids=new Set();const id=x=>{string(x,100);if(!/^[a-zA-Z0-9-]+$/.test(x)||ids.has(x))fail('An identifier is invalid or duplicated.');ids.add(x);};
  const profile=p=>{for(const k of ['name','business','license','email','phone','address','website'])string(p[k]);string(p.logo,12e6);};profile(s.profile);
  function sections(rows){if(!Array.isArray(rows)||!rows.length||rows.length>100)fail('Use between 1 and 100 sections.');const local=new Set();for(const sec of rows){string(sec.id,100);if(local.has(sec.id))fail('Duplicate section ID.');local.add(sec.id);string(sec.name,300);string(sec.disclaimer);if(!Array.isArray(sec.items)||sec.items.length>300)fail('Invalid component data.');for(const i of sec.items){string(i.id,100);if(local.has(i.id))fail('Duplicate component ID.');local.add(i.id);string(i.name,300);string(i.note);string(i.limitation);if(!Array.isArray(i.options)||!Array.isArray(i.selected)||i.options.length>100||i.selected.length>100)fail('Invalid choices.');[...i.options,...i.selected].forEach(x=>string(x,500));if(i.choiceTypes!==undefined){if(!i.choiceTypes||typeof i.choiceTypes!=='object'||Array.isArray(i.choiceTypes)||Object.keys(i.choiceTypes).length>100)fail('Invalid choice colors.');for(const [label,kind] of Object.entries(i.choiceTypes)){string(label,500);if(!i.options.includes(label)||!['description','normal','concern','note'].includes(kind))fail('Invalid choice color.');}}if(i.rating!==''&&!Object.hasOwn(ratings,i.rating))fail('Invalid inspection status.');if(i.legacyRating!==undefined){if(!i.legacyRating||!Object.hasOwn(legacyRatings,i.legacyRating.code)||i.legacyRating.label!==legacyRatings[i.legacyRating.code])fail('Invalid previous classification.');}}}}
  if(s.templates.length>100||s.reports.length>2000)fail('This workspace exceeds the record limit supported by this version.');
  if(s.noteLibrary!==undefined){try{Wording.validateFastNotes(s.noteLibrary);}catch(error){fail(error.message);}const commonIds=new Set();for(const n of s.noteLibrary){string(n.id,100);if(!/^[a-zA-Z0-9-]+$/.test(n.id)||commonIds.has(n.id))fail('Invalid or duplicate common note ID.');commonIds.add(n.id);string(n.title,300);string(n.text);Wording.validate(n);if(n.system!==undefined)string(n.system,100);if(n.topic!==undefined)string(n.topic,300);if(!n.title.trim()||!n.text.trim()||!categories.includes(n.category))fail('Invalid common note content.');}}
  for(const t of s.templates){id(t.id);string(t.name,300);string(t.notice);string(t.scope);Wording.validateScope(t);sections(t.sections);}
- for(const r of s.reports){id(r.id);for(const k of ['client','address','email','phone','date','time','weather','notes','notice','scope'])string(r[k]);Wording.validateScope(r);if(!['draft','final'].includes(r.status))fail('Invalid report status.');if(r.paymentStatus!==undefined&&!['paid','unpaid'].includes(r.paymentStatus))fail('Invalid payment status.');profile(r.inspector);sections(r.sections);if(!Array.isArray(r.findings)||r.findings.length>2000)fail('Invalid findings list.');const findingIds=new Set();for(const f of r.findings){string(f.id,100);if(findingIds.has(f.id))fail('Duplicate finding ID.');findingIds.add(f.id);if(f.sectionId!==undefined||f.itemId!==undefined){string(f.sectionId,100);string(f.itemId,100);const section=r.sections.find(sec=>sec.id===f.sectionId);if(!section?.items.some(i=>i.id===f.itemId))fail('The finding must link to a component in this report.');}if(!/^[a-zA-Z0-9-]+$/.test(f.id))fail('Invalid finding ID.');string(f.location);string(f.text);Wording.validate(f);if(f.origin!==undefined&&!['summary','checklist'].includes(f.origin))fail('Invalid note origin.');if(f.origin==='summary'&&(f.sectionId!==undefined||f.itemId!==undefined||f.includeInSummary===false))fail('Summary notes must stay in the summaries without a checklist link.');if(f.includeInSummary!==undefined&&typeof f.includeInSummary!=='boolean')fail('Invalid summary inclusion setting.');if(!categories.includes(f.category))fail('Invalid finding category.');if(!Array.isArray(f.photos)||f.photos.length>30)fail('Each finding supports up to 30 photos.');for(const ph of f.photos){string(ph.caption,2000);if(typeof ph.src!=='string'||ph.src.length>12e6||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(ph.src))fail('Invalid photo format.');AIAnnotate.validatePhotoEdits(ph);}AIAnnotate.validateNoteAnnotation(f);}if(r.status==='final'&&issues(r).length)fail('This report has incomplete items and cannot be finalized.');}
+ let validateFinal;
+ for(const r of s.reports){id(r.id);for(const k of ['client','address','email','phone','date','time','weather','notes','notice','scope'])string(r[k]);Wording.validateScope(r);if(!['draft','final'].includes(r.status))fail('Invalid report status.');if(r.paymentStatus!==undefined&&!['paid','unpaid'].includes(r.paymentStatus))fail('Invalid payment status.');profile(r.inspector);sections(r.sections);validateFindings(r);if(r.status==='final'&&(validateFinal??=currentReport().issues)(r).length)fail('This report has incomplete items and cannot be finalized.');}
  return s;
 }
 function dpapi(value,decrypt=false){
@@ -52,33 +56,13 @@ function createApp({dataDir=defaultDataDirectory(),port=Number(process.env.AI_AN
  db.exec('DROP TABLE IF EXISTS map_locations');
  // A controlled update may hand off the existing session to keep open editors usable.
  const token=sessionToken||randomBytes(32).toString('hex');let pdfBusy=false,aiBusy=false,voiceBusy=false,closing=false,closePromise;
- const read=()=>{const row=db.prepare('SELECT * FROM documents WHERE id=1').get();return {revision:row.revision,state:JSON.parse(row.json)};};
+ const store=createNoteStore(db,dataDir,validateState,validateFindings);
+ const {read,save}=store;
  const settings=()=>{const row=db.prepare('SELECT json FROM settings WHERE id=1').get();const cfg=row?JSON.parse(row.json):{endpoint:'https://api.openai.com/v1/chat/completions',model:'',encryptedKey:''};return {...cfg,instructions:typeof cfg.instructions==='string'&&cfg.instructions.trim()?cfg.instructions:DEFAULT_AI_INSTRUCTIONS};};
- function backup(){
-  const dir=path.join(dataDir,'backups');fs.mkdirSync(dir,{recursive:true});
-  const file=path.join(dir,`backup-${Date.now()}-${randomBytes(6).toString('hex')}.json`),temporary=file+'.tmp';
-  try{
-   fs.writeFileSync(temporary,JSON.stringify({format:'soloinspect-backup',created:new Date().toISOString(),...read()}),{encoding:'utf8',flag:'wx',flush:true});
-   fs.renameSync(temporary,file);
-  }catch(error){try{fs.unlinkSync(temporary);}catch{}throw error;}
- }
- function save(s,revision){
-  migrateState(s);validateState(s);
-  let json;try{json=WorkspaceLimits.stateJSON(s);}catch(error){fail(error.message,413);}
-  const conflict=()=>fail('Another window has saved newer data. Use Back up data to export this window before refreshing.',409);
-  const old=read();if(revision!==old.revision)conflict();
-  backup();
-  // Another process can save while this process writes its backup. Check the
-  // revision atomically in SQLite so both writers cannot report success.
-  const result=db.prepare('UPDATE documents SET revision=revision+1,json=? WHERE id=1 AND revision=?').run(json,revision);
-  if(result.changes!==1)conflict();
-  return {revision:old.revision+1};
- }
- const existing=read();if(migrateState(existing.state))save(existing.state,existing.revision);
  const hostingPath=path.join(__dirname,'hosting','service.js');
  const hosting=fs.existsSync(hostingPath)?require(hostingPath).createHosting({db,protect:dpapi,read,renderHTML:reportHTML,...(hostingFetch?{fetchImpl:hostingFetch}:{})}):null;
  const connections=new Map();let activeRequests=0,listenerClosed=false,resolveClose=null;
- function finishClosing(){if(listenerClosed&&activeRequests===0&&resolveClose){const resolve=resolveClose;resolveClose=null;db.close();resolve();}}
+ function finishClosing(){if(listenerClosed&&activeRequests===0&&resolveClose){const resolve=resolveClose;resolveClose=null;store.close();db.close();resolve();}}
  const server=http.createServer(async(req,res)=>{
   // Browsers can open speculative TCP connections without sending HTTP headers.
   // Track those separately from accepted requests so shutdown drains real work
@@ -103,10 +87,11 @@ function createApp({dataDir=defaultDataDirectory(),port=Number(process.env.AI_AN
     if(req.headers['x-ai-anode-token']!==token&&!cookie)fail('Session expired. Reopen AI anode.',401);
     let body={};if(['POST','PUT'].includes(req.method)){const bodyLimit=route==='/api/transcribe'?28*1024*1024:route==='/api/ai-annotate'?AIAnnotate.MAX_REQUEST_BYTES:MAX_BODY;let bytes=0,chunks=[];for await(const chunk of req){bytes+=chunk.length;if(bytes>bodyLimit)fail(route==='/api/transcribe'?'The recording is too large.':route==='/api/ai-annotate'?'The AI annotation batch is too large.':'The workspace exceeds the 100 MB save limit.',413);chunks.push(chunk);}try{body=JSON.parse(Buffer.concat(chunks).toString()||'{}');}catch{fail('Invalid JSON.');}}
     if(hosting&&await hosting.handle(route,req.method,body,send))return;
-    if(route==='/api/state'&&req.method==='GET')return send(200,{...read(),categories,ratings,dataDir,textColors:Object.keys(Wording.colors)});
+    if(route==='/api/state'&&req.method==='GET')return send(200,{...read(),notePatch:true,categories,ratings,dataDir,textColors:Object.keys(Wording.colors)});
+    if(route==='/api/note'&&req.method==='PUT')return send(200,store.saveNote(body));
     if(route==='/api/state'&&req.method==='PUT')return send(200,save(body.state,body.revision));
     if(route==='/api/backup'&&req.method==='GET')return send(200,{format:'soloinspect-backup',created:new Date().toISOString(),...read()},undefined,{'Content-Disposition':'attachment; filename="AIanode-backup.json"'});
-    if(route==='/api/restore'&&req.method==='POST'){if(body.backup?.format!=='soloinspect-backup')fail('Invalid backup format.');return send(200,save(body.backup.state,body.revision));}
+    if(route==='/api/restore'&&req.method==='POST'){if(body.backup?.format!=='soloinspect-backup')fail('Invalid backup format.');return send(200,save(body.backup.state,body.revision,'restore'));}
     if(route==='/api/settings'&&req.method==='GET'){const {encryptedKey,encryptedVoiceKey,...rest}=settings();return send(200,{...rest,hasKey:!!encryptedKey,aiRevision:'polish-v2',aiAnnotation:'note-guided-v1'});}
     if(route==='/api/ai-instructions'&&req.method==='PUT'){
      const instructions=normalizeAIInstructions(body.instructions);
@@ -154,8 +139,8 @@ function createApp({dataDir=defaultDataDirectory(),port=Number(process.env.AI_AN
      }catch(e){if(e.status)throw e;fail('The AI request failed or timed out. Your original note is unchanged. The provider may have received the text.',502);}finally{aiBusy=false;}
     }
     const m=route.match(/^\/api\/reports\/([a-zA-Z0-9-]+)\/(html|pdf|check)$/);
-    if(m&&req.method==='GET'){const r=read().state.reports.find(r=>r.id===m[1]);if(!r)fail('Report not found.',404);if(m[2]==='check')return send(200,{issues:issues(r),issueDetails:issueDetails(r)});if(m[2]==='html')return send(200,reportHTML(r),'text/html; charset=utf-8',url.searchParams.has('download')?{'Content-Disposition':'attachment; filename="index.html"'}:{});if(pdfBusy)fail('A PDF export is in progress. Please try again shortly.',429);pdfBusy=true;try{return send(200,await makePDF(r,dataDir),'application/pdf',{'Content-Disposition':'attachment; filename="inspection-report.pdf"'});}finally{pdfBusy=false;}}
-    if(route==='/api/quit'&&req.method==='POST'){if(pdfBusy||aiBusy||voiceBusy||hosting?.busy)fail('Wait for the current export, AI or hosting request to finish, then exit.',409);closing=true;res.once('finish',()=>{close().then(()=>{if(require.main===module)process.exit(0);});});send(200,{ok:true});return;}
+    if(m&&req.method==='GET'){const r=read().state.reports.find(r=>r.id===m[1]);if(!r)fail('Report not found.',404);if(m[2]==='check'){const details=issueDetails(r);return send(200,{issues:details.map(i=>i.message),issueDetails:details});}if(m[2]==='html')return send(200,reportHTML(r),'text/html; charset=utf-8',url.searchParams.has('download')?{'Content-Disposition':'attachment; filename="index.html"'}:{});if(pdfBusy)fail('A PDF export is in progress. Please try again shortly.',429);pdfBusy=true;try{return send(200,await makePDF(r,dataDir),'application/pdf',{'Content-Disposition':'attachment; filename="inspection-report.pdf"'});}finally{pdfBusy=false;}}
+    if(route==='/api/quit'&&req.method==='POST'){if(pdfBusy||aiBusy||voiceBusy||hosting?.busy)fail('Wait for the current export, AI or hosting request to finish, then exit.',409);store.flush();closing=true;res.once('finish',()=>{close().then(()=>{if(require.main===module)process.exit(0);});});send(200,{ok:true});return;}
     fail('Endpoint not found.',404);
    }
    if(!['GET','HEAD'].includes(req.method))fail('Method not allowed',405);
